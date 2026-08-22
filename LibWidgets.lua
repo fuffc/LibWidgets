@@ -182,14 +182,19 @@
 -- range. spec:
 --   label         -- caption above the track
 --   min, max, step, width (default 150)
---   softMax       -- optional: the top of the *track*, where that is lower than
---                    the highest value the field accepts. Dragging and stepping
---                    stay within min..softMax; a typed number may go past it, up
---                    to `max` where one is given and without limit where it is
---                    not. A value already above the track keeps the fill pinned
---                    full and the up-step disabled, and a move may not raise it
---                    further. Without a softMax the track spans min..max, so a
---                    field that wants a hard ceiling simply omits it.
+--   softMin, softMax
+--                 -- optional: the ends of the *track*, where those sit inside
+--                    the range the field accepts. Dragging and stepping stay
+--                    within softMin..softMax; a typed number may go past either,
+--                    out to `min`/`max` where one is given and without limit
+--                    where it is not. A value already outside the track keeps
+--                    the fill pinned to that end and that end's step disabled,
+--                    and a move may not push it further out. Without them the
+--                    track spans min..max, so a field that wants only hard
+--                    limits simply omits them.
+--   bigStep       -- optional: the step a drag or an arrow moves by, where that
+--                    is coarser than the `step` a typed value snaps to. Without
+--                    it both use `step`.
 --   textureDir    -- absolute path to this library's textures\ (see the
 --                    no-self-path note below); the two step buttons are the
 --                    shared `up` arrow given a quarter turn each
@@ -204,8 +209,8 @@
 --   get()         -- optional: seeds the initial value through `.setValue`
 -- Typing commits on Enter and on focus loss, reverts on Escape, and snaps and
 -- clamps to min/max/step -- so the box can never hold a value the slider half of
--- the control could not have produced, `softMax` above being the one deliberate
--- exception to that. Returns the frame with `.setValue(v)`
+-- the control could not have produced, the soft bounds above being the one
+-- deliberate exception to that. Returns the frame with `.setValue(v)`
 -- (resync without firing onChange), `.getValue()`, `.setWidth(w)` (the whole
 -- control, buttons included -- the track takes what is left), `.edit` (the edit
 -- box, for a pooling consumer that must clear focus before rebinding), `.label`
@@ -1281,43 +1286,65 @@ function LibWidgets.NewSpinBox(parent, spec)
 	-- Read out of `spec` on every use rather than captured, so a consumer pooling
 	-- one instance across fields rebinds by assigning to the spec table it passed
 	-- in (the same contract NewSlider's onChange/format follow).
+	-- The track: where a drag or a step may travel, and how far one step moves.
+	-- `min`/`max` are the field's hard limits; `softMin`/`softMax` narrow the
+	-- track inside them, and `bigStep` coarsens the track's step where typed
+	-- entry wants a finer one.
 	local function bounds()
-		local lo, hi = spec.min or 0, spec.softMax or spec.max or 1
+		local lo, hi = spec.softMin or spec.min or 0, spec.softMax or spec.max or 1
 		if hi < lo then hi = lo end
-		return lo, hi, spec.step or 1
+		return lo, hi, spec.bigStep or spec.step or 1
+	end
+
+	-- The step a typed value or an external resync snaps to, which is the finer
+	-- of the two where a field names both.
+	local function typedStep()
+		return spec.step or spec.bigStep or 1
 	end
 
 	-- To the nearest step, then into range. Everything that can set the value --
 	-- drag, step, typed entry, the external resync -- goes through this, so the
 	-- box can never show a number off the step grid.
 	--
-	-- `cap` is the ceiling this particular move may reach, and is what makes a
-	-- `softMax` field work: the track's top for a drag or a step, `spec.max` for
-	-- a typed value or a resync -- which is nil on a field that names only a
-	-- softMax, and nil here means no ceiling at all.
-	local function snap(v, cap)
+	-- `floor` and `cap` are the limits this particular move may reach, and are
+	-- what make a `softMin`/`softMax` field work: the track's ends for a drag or
+	-- a step, `spec.min`/`spec.max` for a typed value or a resync -- either of
+	-- which is nil on a field naming only the soft bound, and nil here means no
+	-- limit on that side at all.
+	--
+	-- The grid's origin is the field's hard floor rather than the track's, so a
+	-- typed value below a softMin still lands on the same step grid the track's
+	-- own values do.
+	local function snap(v, step, floor, cap)
 		v = tonumber(v)
 		if v == nil then return value end
-		local lo, _, step = bounds()
-		if step and step > 0 then v = lo + math.floor((v - lo) / step + 0.5) * step end
-		if v < lo then v = lo elseif cap and v > cap then v = cap end
+		local origin = spec.min or spec.softMin or 0
+		if step and step > 0 then v = origin + math.floor((v - origin) / step + 0.5) * step end
+		if floor and v < floor then v = floor elseif cap and v > cap then v = cap end
 		return v
 	end
 
-	-- The ceiling for a move starting at `from`. A value sitting above the track
-	-- keeps its own, so the first pixel of a drag doesn't yank a typed 96 back
-	-- down to the track's 72 -- it can only be dragged or stepped downwards.
+	-- The limits for a move starting at `from`. A value sitting outside the track
+	-- keeps its own on that side, so the first pixel of a drag doesn't yank a
+	-- typed 96 back down to the track's 72 -- it can only be dragged or stepped
+	-- back towards the track.
 	local function trackCeiling(from)
 		local _, hi = bounds()
 		if from > hi then return from end
 		return hi
 	end
 
+	local function trackFloor(from)
+		local lo = bounds()
+		if from < lo then return from end
+		return lo
+	end
+
 	local paint, setValue
 
 	local function nudge(dir)
 		local _, _, step = bounds()
-		setValue(value + dir * (step or 1), true, trackCeiling(value))
+		setValue(value + dir * (step or 1), true, trackFloor(value), trackCeiling(value), step)
 	end
 
 	local arrow = (spec.textureDir or "") .. "up"
@@ -1406,9 +1433,10 @@ function LibWidgets.NewSpinBox(parent, spec)
 
 	-- onChange fires only on a real move, which is what lets Enter commit through
 	-- the focus-lost path as well without reporting the same edit twice.
-	setValue = function(v, fire, cap)
+	setValue = function(v, fire, floor, cap, step)
+		if floor == nil then floor = spec.min end
 		if cap == nil then cap = spec.max end
-		v = snap(v, cap)
+		v = snap(v, step or typedStep(), floor, cap)
 		local changed = (v ~= value) or blank
 		blank = false
 		value = v
@@ -1448,12 +1476,12 @@ function LibWidgets.NewSpinBox(parent, spec)
 			gripColor(SPIN_GRIP_IDLE)
 			return
 		end
-		local lo, hi = bounds()
+		local lo, hi, step = bounds()
 		local span = f.trackSpan or 0
 		if span <= 0 then return end
 		local x = GetCursorPosition() / handle:GetEffectiveScale()
 		setValue(dragStartValue + ((x - dragStartX) / span) * (hi - lo), true,
-			trackCeiling(dragStartValue))
+			trackFloor(dragStartValue), trackCeiling(dragStartValue), step)
 	end
 
 	handle:SetScript("OnMouseDown", function()
