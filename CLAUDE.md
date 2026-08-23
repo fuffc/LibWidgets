@@ -33,6 +33,15 @@ houses fourteen widgets:
 - `NewColorSwatch` — a swatch button opening the stock `ColorPickerFrame` (with
   opacity) over a caller-supplied `get`/`set` on a `{r,g,b,a}` array. The
   `OpacitySliderFrame` reports `1 - alpha`; that inversion is contained here.
+  Shift-Click copies the colour to a library-wide clipboard and Ctrl-Click
+  pastes it, so a colour crosses panels — and consumers, since one instance of
+  this library serves all of them. Both ends store copies: a consumer's `set`
+  may keep the table it is handed, and a shared one would let a later edit of a
+  pasted field rewrite the clipboard. `GetColorClipboard`/`SetColorClipboard`
+  expose it for a consumer wanting its own affordance on the same clipboard.
+  The hover tooltip is where the two hints live — the swatch has no room for a
+  label and the field's caption belongs to the consumer — so it is the whole of
+  the feature's discoverability.
 - `NewTextBox` — a single-line edit box with the same tooltip-style backdrop
   (not `InputBoxTemplate` — its border renders a black bar at small heights),
   committing on Enter. Optional `onChange` (live per-keystroke callback) and

@@ -120,12 +120,18 @@
 -- that resyncs from external state without firing onClick.
 --
 -- NewColorSwatch(parent, spec) -- a swatch button that opens the stock
--- ColorPickerFrame (with opacity). spec:
+-- ColorPickerFrame (with opacity). Shift-Click copies the swatch's colour to
+-- the library-wide colour clipboard, Ctrl-Click pastes it; a hover tooltip
+-- carries the current colour and both hints. spec:
 --   get() -> {r,g,b,a}   -- current colour (a defaults to 1 if absent)
 --   set({r,g,b,a})       -- store a picked colour
 --   width/height (default 20), swatchSize (inner fill, default 14)
 -- Returns the button with a `.repaint()` method to re-read get() after an
 -- external change.
+--
+-- GetColorClipboard() / SetColorClipboard(c) -- the {r,g,b,a} every swatch
+-- copies to and pastes from, for a consumer wanting its own copy/paste
+-- affordance on the same clipboard. Both deal in copies, and nil means empty.
 --
 -- NewTextBox(parent, spec) -- a single-line edit box with a tooltip-style backdrop
 -- (not InputBoxTemplate -- that template's border textures render a black bar at
@@ -364,7 +370,7 @@
 -- Returns { height = <total pixel height used below (x,y)>, refresh = fn,
 --           frame = <the list's outer frame> }.
 
-local MAJOR, MINOR = "LibWidgets-1.0", 22
+local MAJOR, MINOR = "LibWidgets-1.0", 23
 -- Bind the global only on the winning copy. NewLibrary returns nil for a copy
 -- that loses the version race; assigning that nil straight to the global would
 -- wipe out the winner's binding (an older/equal copy loading last nulls it),
@@ -927,6 +933,40 @@ function LibWidgets.NewAnchorGrid(parent, spec)
 	return frame
 end
 
+-- The colour a swatch was last copied from, shared by every swatch this library
+-- builds so a colour crosses panels rather than being trapped in the field it
+-- came from. In memory only -- it does not outlive the session.
+local colorClipboard = nil
+
+-- Both halves deal in copies: the clipboard must not alias the field a colour
+-- was copied out of (a later edit there would rewrite the clipboard) nor the
+-- one it is pasted into.
+function LibWidgets.GetColorClipboard()
+	local c = colorClipboard
+	if not c then return nil end
+	return { c[1], c[2], c[3], c[4] }
+end
+
+function LibWidgets.SetColorClipboard(c)
+	if not c then colorClipboard = nil; return end
+	colorClipboard = { c[1] or 1, c[2] or 1, c[3] or 1, c[4] or 1 }
+end
+
+local function colorHex(c)
+	return string.format("#%02X%02X%02X",
+		math.floor((c[1] or 1) * 255 + 0.5),
+		math.floor((c[2] or 1) * 255 + 0.5),
+		math.floor((c[3] or 1) * 255 + 0.5))
+end
+
+-- The hex plus an alpha reading, which is shown only when there is one to make:
+-- an opaque colour would otherwise carry a "100%" on every line.
+local function colorLabel(c)
+	local a = c[4] or 1
+	if a >= 1 then return colorHex(c) end
+	return colorHex(c) .. "  " .. math.floor(a * 100 + 0.5) .. "%"
+end
+
 -- A colour swatch opening the stock ColorPickerFrame; see the header comment
 -- for spec. OpacitySliderFrame reports 1-alpha, hence the inversions.
 function LibWidgets.NewColorSwatch(parent, spec)
@@ -951,8 +991,45 @@ function LibWidgets.NewColorSwatch(parent, spec)
 	end
 	paint()
 	b.repaint = paint
+
+	-- The copy/paste hints have nowhere else to live -- the swatch has no room
+	-- for a label of its own and the field's caption belongs to the consumer --
+	-- so the tooltip is the whole of their discoverability.
+	local hovered = false
+	local function showTip()
+		GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+		local c = get()
+		if c then GameTooltip:AddLine(colorLabel(c), 1, 1, 1)
+		else GameTooltip:AddLine("No single colour", 0.6, 0.6, 0.6) end
+		GameTooltip:AddLine("Shift-Click to copy", 0.6, 0.6, 0.6)
+		local cb = colorClipboard
+		if cb then
+			GameTooltip:AddLine("Ctrl-Click to paste " .. colorLabel(cb), 0.6, 0.6, 0.6)
+		else
+			GameTooltip:AddLine("Nothing copied", 0.4, 0.4, 0.4)
+		end
+		GameTooltip:Show()
+	end
+	b:SetScript("OnEnter", function() hovered = true; showTip() end)
+	b:SetScript("OnLeave", function() hovered = false; GameTooltip:Hide() end)
+
 	b:SetScript("OnClick", function()
 		LibWidgets.CloseAllMenus()
+		if IsShiftKeyDown() then
+			-- A nil read is several disagreeing sources, so there is no one
+			-- colour to copy; the clipboard keeps whatever it held.
+			local c = get()
+			if c then
+				LibWidgets.SetColorClipboard(c)
+				if hovered then showTip() end   -- the paste line lights up under the cursor
+			end
+			return
+		end
+		if IsControlKeyDown() then
+			local c = LibWidgets.GetColorClipboard()
+			if c then set(c); paint() end
+			return
+		end
 		local c = get() or { 1, 1, 1, 1 }
 		local cr, cg, cbl, ca = c[1] or 1, c[2] or 1, c[3] or 1, c[4] or 1
 		ColorPickerFrame.func = function()
