@@ -3,7 +3,7 @@
 ## What this is
 
 A small, addon-agnostic UI widget library for 1.12 WoW addons. It currently
-houses fourteen widgets:
+houses fifteen widgets:
 
 - `NewButton` — a flat, tooltip-backdrop-styled action button (text label,
   press-nudge feedback).
@@ -41,7 +41,38 @@ houses fourteen widgets:
   expose it for a consumer wanting its own affordance on the same clipboard.
   The hover tooltip is where the two hints live — the swatch has no room for a
   label and the field's caption belongs to the consumer — so it is the whole of
-  the feature's discoverability.
+  the modifier clicks' discoverability. The **picker** below is the route people
+  actually find.
+- `GetColorPicker` — the colour picker dialog, built on first use and reused
+  (`Open(spec)` / `Close()` / `IsOpen()` / `GetColor()`). This library's own
+  frame rather than the stock `ColorPickerFrame`, carrying an alpha slider,
+  old/new wells, a typeable **hex** box and the clipboard's Copy/Paste
+  alongside the wheel. `spec` is `r, g, b, a, hasOpacity, title` plus
+  `onChange(c)` (every change while open), `onAccept(c)` (Okay) and
+  `onCancel(c)` (Cancel or Escape, handed the colour `Open` was given).
+  It needs **no `spec.textureDir`** — every texture it draws is a client path
+  out of the base interface archive, so a consumer wires up nothing.
+
+  **The wheel is still the engine's.** `ColorSelect` is creatable at runtime on
+  this client, and its four texture setters take a **Texture object** — a path
+  throws `Usage: SetColorWheelTexture(texture or nil)` — so a frame built with
+  no XML gets the same engine-drawn wheel and value bar `ColorPickerFrame`
+  declares as child elements. Only the two thumbs carry a real file, cropped out
+  of one sheet the way FrameXML crops it.
+
+  Owning the dialog is the point: the stock frame is shared with every addon on
+  the client, so extending it means either claiming a rectangle inside a layout
+  UI skins re-arrange or hanging a shelf off its edge, and its `OnShow` re-sets
+  its own width on every open. The trade is that this picker serves the consuming
+  addon only — other addons keep the stock one.
+
+  Three traps. `SetColorHSV` takes its hue in **degrees**, not the 0..1 the RGB
+  pair uses (`SetColorHSV(0.5, 1, 1)` lands on red, not cyan); nothing here calls
+  it. Alpha is carried **directly**, not as the stock picker's `1 - alpha`, so no
+  inversion appears anywhere in this file. And seeding the wheel at `Open` fires
+  its `OnColorSelect` like any other move, so that one call is guarded — without
+  it, opening the picker reports a change nobody made and dirties whatever is
+  being edited.
 - `NewTextBox` — a single-line edit box with the same tooltip-style backdrop
   (not `InputBoxTemplate` — its border renders a black bar at small heights),
   committing on Enter. Optional `onChange` (live per-keystroke callback) and

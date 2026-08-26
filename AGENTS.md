@@ -18,6 +18,17 @@ houses twelve widgets:
 - `NewColorSwatch` — a swatch button opening the stock `ColorPickerFrame` (with
   opacity) over a caller-supplied `get`/`set` on a `{r,g,b,a}` array. The
   `OpacitySliderFrame` reports `1 - alpha`; that inversion is contained here.
+  Shift-Click copies the colour to a library-wide clipboard and Ctrl-Click
+  pastes it.
+- `GetColorPicker` — this library's own colour picker dialog
+  (`Open`/`Close`/`IsOpen`/`GetColor`), replacing the stock `ColorPickerFrame`
+  for the consuming addon: an alpha slider, old/new wells, a typeable hex box
+  and the clipboard's Copy/Paste alongside the wheel. The wheel itself is still
+  the engine's — `ColorSelect` is creatable at runtime and its texture setters
+  take a Texture object, a path throwing — so no wheel art is shipped, and no
+  `spec.textureDir` is needed for any of it. Alpha is carried directly rather
+  than the stock's `1 - alpha`, and `SetColorHSV` takes hue in degrees, not
+  0..1.
 - `NewTextBox` — a single-line edit box with the same tooltip-style backdrop
   (not `InputBoxTemplate` — its border renders a black bar at small heights),
   committing on Enter. Optional `onChange` (live per-keystroke callback) and
