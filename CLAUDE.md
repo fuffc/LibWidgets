@@ -2,8 +2,7 @@
 
 ## What this is
 
-A small, addon-agnostic UI widget library for 1.12 WoW addons. It currently
-houses fifteen widgets:
+A small, addon-agnostic UI widget library for 1.12 WoW addons. Its widgets:
 
 - `NewButton` — a flat, tooltip-backdrop-styled action button (text label,
   press-nudge feedback).
@@ -30,6 +29,9 @@ houses fifteen widgets:
 - `NewCheckBox` — a standalone `UICheckButtonTemplate` checkbox with a
   right-hand label and a `.setChecked(on)` resync method (the leading-control
   checkbox inside `NewListEditor` is a separate, row-bound thing).
+- `NewAnchorGrid` — a nine-point anchor picker: a bordered 3x3 grid of small
+  buttons with the selected point highlighted, and `.setValue(v)` /
+  `.setSize(width, height)` to resync it.
 - `NewColorSwatch` — a swatch button opening the stock `ColorPickerFrame` (with
   opacity) over a caller-supplied `get`/`set` on a `{r,g,b,a}` array. The
   `OpacitySliderFrame` reports `1 - alpha`; that inversion is contained here.
@@ -94,6 +96,11 @@ houses fifteen widgets:
   child's height, and calls `.Update()` to re-fit the slider. `NewDropButton`'s
   scrolling popup and WeakestAuras' options content pane both sit on it, so every
   scrollbar in the addon reads as the same slim widget.
+- `NewScrollBar` — that slim slider on its own, for a caller that scrolls by its
+  own units (a virtualised list stepping whole rows): no track or arrows, a
+  thumb sized to the visible fraction, hidden while there is nothing to scroll.
+  `bar.Fit(range, track, fraction)` takes the track length as an argument
+  because this client answers `GetHeight` with 0 for a never-shown frame.
 - `NewSlider` — an `OptionsSliderTemplate` slider whose title carries the live
   value instead of the template's Low/High end labels, with a `.setValue(v)`
   method that resyncs the widget from external state without echoing back

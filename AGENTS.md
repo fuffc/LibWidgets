@@ -2,11 +2,25 @@
 
 ## What this is
 
-A small, addon-agnostic UI widget library for 1.12 WoW addons. It currently
-houses twelve widgets:
+A small, addon-agnostic UI widget library for 1.12 WoW addons. Its widgets:
 
 - `NewButton` — a flat, tooltip-backdrop-styled action button (text label,
   press-nudge feedback).
+- `NewTabButton` — a `NewButton` plus the lit "selected" look and a `value`
+  identifying it. A selected tab ignores hover so the active one stays lit.
+- `NewTabStrip` — a row of `NewTabButton`s that lays itself out. Each tab is
+  sized to **its own label**, not to an equal share of the strip, and the row
+  wraps onto as many lines as it needs; `onReflow(rows, height)` tells the
+  consumer to re-anchor whatever sits below. The layout is AceGUI
+  `TabGroup:BuildTabs` — measure, greedy-wrap, pull a lone last tab up beside
+  its neighbours, stretch a row to fill — with one deliberate change: the
+  fill test is applied **per row** rather than only to a lone row, so a short
+  second row keeps its natural widths instead of ballooning two tabs across
+  the whole strip. Equal shares are the obvious alternative and they fail as
+  soon as a strip grows: every tab shrinks to the narrowest one's needs, and a
+  label with no width set does not clip on this client — it overflows into its
+  neighbours. `select(nil)` deselects every tab, for a panel showing something
+  that belongs to no tab.
 - `NewIconButton` — the same button styling with a texture face instead of a
   label; the list editor's own reorder/delete buttons are these, published so a
   consumer can build the same control outside a list (a section header's
@@ -15,20 +29,52 @@ houses twelve widgets:
 - `NewCheckBox` — a standalone `UICheckButtonTemplate` checkbox with a
   right-hand label and a `.setChecked(on)` resync method (the leading-control
   checkbox inside `NewListEditor` is a separate, row-bound thing).
+- `NewAnchorGrid` — a nine-point anchor picker: a bordered 3x3 grid of small
+  buttons with the selected point highlighted, and `.setValue(v)` /
+  `.setSize(width, height)` to resync it.
 - `NewColorSwatch` — a swatch button opening the stock `ColorPickerFrame` (with
   opacity) over a caller-supplied `get`/`set` on a `{r,g,b,a}` array. The
   `OpacitySliderFrame` reports `1 - alpha`; that inversion is contained here.
   Shift-Click copies the colour to a library-wide clipboard and Ctrl-Click
-  pastes it.
-- `GetColorPicker` — this library's own colour picker dialog
-  (`Open`/`Close`/`IsOpen`/`GetColor`), replacing the stock `ColorPickerFrame`
-  for the consuming addon: an alpha slider, old/new wells, a typeable hex box
-  and the clipboard's Copy/Paste alongside the wheel. The wheel itself is still
-  the engine's — `ColorSelect` is creatable at runtime and its texture setters
-  take a Texture object, a path throwing — so no wheel art is shipped, and no
-  `spec.textureDir` is needed for any of it. Alpha is carried directly rather
-  than the stock's `1 - alpha`, and `SetColorHSV` takes hue in degrees, not
-  0..1.
+  pastes it, so a colour crosses panels — and consumers, since one instance of
+  this library serves all of them. Both ends store copies: a consumer's `set`
+  may keep the table it is handed, and a shared one would let a later edit of a
+  pasted field rewrite the clipboard. `GetColorClipboard`/`SetColorClipboard`
+  expose it for a consumer wanting its own affordance on the same clipboard.
+  The hover tooltip is where the two hints live — the swatch has no room for a
+  label and the field's caption belongs to the consumer — so it is the whole of
+  the modifier clicks' discoverability. The **picker** below is the route people
+  actually find.
+- `GetColorPicker` — the colour picker dialog, built on first use and reused
+  (`Open(spec)` / `Close()` / `IsOpen()` / `GetColor()`). This library's own
+  frame rather than the stock `ColorPickerFrame`, carrying an alpha slider,
+  old/new wells, a typeable **hex** box and the clipboard's Copy/Paste
+  alongside the wheel. `spec` is `r, g, b, a, hasOpacity, title` plus
+  `onChange(c)` (every change while open), `onAccept(c)` (Okay) and
+  `onCancel(c)` (Cancel or Escape, handed the colour `Open` was given).
+  It needs **no `spec.textureDir`** — every texture it draws is a client path
+  out of the base interface archive, so a consumer wires up nothing.
+
+  **The wheel is still the engine's.** `ColorSelect` is creatable at runtime on
+  this client, and its four texture setters take a **Texture object** — a path
+  throws `Usage: SetColorWheelTexture(texture or nil)` — so a frame built with
+  no XML gets the same engine-drawn wheel and value bar `ColorPickerFrame`
+  declares as child elements. Only the two thumbs carry a real file, cropped out
+  of one sheet the way FrameXML crops it.
+
+  Owning the dialog is the point: the stock frame is shared with every addon on
+  the client, so extending it means either claiming a rectangle inside a layout
+  UI skins re-arrange or hanging a shelf off its edge, and its `OnShow` re-sets
+  its own width on every open. The trade is that this picker serves the consuming
+  addon only — other addons keep the stock one.
+
+  Three traps. `SetColorHSV` takes its hue in **degrees**, not the 0..1 the RGB
+  pair uses (`SetColorHSV(0.5, 1, 1)` lands on red, not cyan); nothing here calls
+  it. Alpha is carried **directly**, not as the stock picker's `1 - alpha`, so no
+  inversion appears anywhere in this file. And seeding the wheel at `Open` fires
+  its `OnColorSelect` like any other move, so that one call is guarded — without
+  it, opening the picker reports a change nobody made and dirties whatever is
+  being edited.
 - `NewTextBox` — a single-line edit box with the same tooltip-style backdrop
   (not `InputBoxTemplate` — its border renders a black bar at small heights),
   committing on Enter. Optional `onChange` (live per-keystroke callback) and
@@ -50,6 +96,11 @@ houses twelve widgets:
   child's height, and calls `.Update()` to re-fit the slider. `NewDropButton`'s
   scrolling popup and WeakestAuras' options content pane both sit on it, so every
   scrollbar in the addon reads as the same slim widget.
+- `NewScrollBar` — that slim slider on its own, for a caller that scrolls by its
+  own units (a virtualised list stepping whole rows): no track or arrows, a
+  thumb sized to the visible fraction, hidden while there is nothing to scroll.
+  `bar.Fit(range, track, fraction)` takes the track length as an argument
+  because this client answers `GetHeight` with 0 for a never-shown frame.
 - `NewSlider` — an `OptionsSliderTemplate` slider whose title carries the live
   value instead of the template's Low/High end labels, with a `.setValue(v)`
   method that resyncs the widget from external state without echoing back
